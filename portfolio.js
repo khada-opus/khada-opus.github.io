@@ -1,7 +1,5 @@
 const motionAllowed = window.matchMedia('(prefers-reduced-motion: no-preference)');
 const pageRoot = document.documentElement;
-const nativeScrollMotion = CSS.supports('animation-timeline: view()') &&
-  CSS.supports('animation-range: entry 0% entry 100%');
 
 function startHeroBackground() {
   const hero = document.querySelector('.hero');
@@ -121,12 +119,11 @@ if (typeof projectDialog.showModal === 'function') {
   const dialogPlay = projectDialog.querySelector('.dialog-play');
   projectDialog.setAttribute('closedby', 'any');
 
-  for (const project of projects) {
-    project.link.setAttribute('aria-haspopup', 'dialog');
-    project.link.addEventListener('click', event => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-
+  let current;
+  function showProject(index) {
+      current = (index + projects.length) % projects.length;
+      const project = projects[current];
+      projectDialog.querySelector('.browse span').textContent = (current + 1) + ' / ' + projects.length;
       dialogCover.src = project.artwork.src;
       dialogTitle.textContent = project.title;
       dialogRole.textContent = project.description;
@@ -134,97 +131,30 @@ if (typeof projectDialog.showModal === 'function') {
       dialogDetails.replaceChildren(project.details.content.cloneNode(true));
       dialogPlay.href = project.link.href;
 
-      projectDialog.showModal();
       projectDialog.scrollTop = 0;
-    });
   }
-}
 
-function createProjectShowcase() {
-  const story = document.querySelector('.project-story');
-  const showcase = story.querySelector('.showcase');
-  const art = showcase.querySelector('.showcase-images');
-  const stageTitle = showcase.querySelector('.showcase-caption strong');
-  const compactStage = window.matchMedia('(max-width: 54rem) and (min-height: 31.01rem)');
-  let current = -1;
-  let coverAnimation;
-  let titleAnimation;
-
-  const images = projects.map(({ artwork }) => {
-    const image = artwork.cloneNode(false);
-    image.className = 'showcase-art';
-    art.append(image);
-    return image;
+  projects.forEach((project, index) => {
+    project.link.setAttribute('aria-haspopup', 'dialog');
+    project.link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      showProject(index);
+      projectDialog.showModal();
+    });
   });
 
-  function stopTransition() {
-    coverAnimation?.cancel();
-    titleAnimation?.cancel();
-  }
-
-  function selectScene(index) {
-    if (index === current) return;
-    stopTransition();
-
-    for (const [imageIndex, image] of images.entries()) {
-      image.classList.toggle('is-previous', imageIndex === current);
-      image.classList.toggle('is-current', imageIndex === index);
-      projects[imageIndex].card.toggleAttribute('data-active', imageIndex === index);
-    }
-
-    story.dataset.theme = projects[index].card.id;
-    stageTitle.textContent = projects[index].title;
-
-    if (current !== -1 && motionAllowed.matches) {
-      coverAnimation = images[index].animate?.([
-        { clipPath: 'inset(0 0 0 100%)', transform: 'scale(1.075)' },
-        { clipPath: 'inset(0 0 0 0%)', transform: 'scale(1)' },
-      ], { duration: 595, easing: 'cubic-bezier(.22, .8, .24, 1)' });
-      titleAnimation = stageTitle.animate?.([
-        { opacity: 0, transform: 'translateY(12px)' },
-        { opacity: 1, transform: 'translateY(0)' },
-      ], { duration: 310, easing: 'ease-out' });
-    }
-    current = index;
-  }
-
-  motionAllowed.addEventListener('change', stopTransition);
-  story.classList.add('is-enhanced');
-  showcase.hidden = false;
-  selectScene(0);
-
-  return viewport => {
-    const line = compactStage.matches
-      ? Math.min(viewport * 0.82, showcase.getBoundingClientRect().bottom + 62)
-      : Math.min(295, viewport * 0.43);
-    let index = 0;
-    for (const [candidate, { card }] of projects.entries()) {
-      if (card.getBoundingClientRect().top > line) break;
-      index = candidate;
-    }
-    selectScene(index);
-  };
+  const [previous, next] = projectDialog.querySelectorAll('.browse button');
+  previous.onclick = () => showProject(current - 1);
+  next.onclick = () => showProject(current + 1);
+  projectDialog.addEventListener('keydown', event => {
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === 'ArrowLeft') previous.click();
+    if (event.key === 'ArrowRight') next.click();
+  });
 }
 
-const updateShowcase = createProjectShowcase();
-
-if ('IntersectionObserver' in window) {
-  const entryObserver = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      entry.target.classList.add('has-entered');
-      entryObserver.unobserve(entry.target);
-    }
-  }, { rootMargin: '-60px 0px -4% 0px', threshold: 0.09 });
-
-  for (const target of document.querySelectorAll('[data-entry]')) {
-    entryObserver.observe(target);
-  }
-  pageRoot.classList.add('has-entry-motion');
-}
-
-const progress = document.querySelector('.reading-progress');
-const scrollHero = document.querySelector('.hero');
+const header = document.querySelector('.site-header');
 const sectionLinks = Array.from(document.querySelectorAll('.site-header nav a'), link => ({
   link,
   section: document.getElementById(link.hash.slice(1)),
@@ -238,7 +168,7 @@ function updateScroll() {
   const scrollDistance = Math.max(0, window.scrollY);
   const scrollLimit = Math.max(0, pageRoot.scrollHeight - viewport);
   const activationLine = Math.max(95, viewport * 0.33);
-  updateShowcase(viewport);
+  header.classList.toggle('scrolled', scrollDistance > 24);
   let nextSection;
   for (const item of sectionLinks) {
     if (item.section.getBoundingClientRect().top > activationLine) break;
@@ -246,12 +176,10 @@ function updateScroll() {
   }
 
   if (scrollLimit > 0 && scrollDistance >= scrollLimit - 2) {
-    nextSection = sectionLinks.at(-1);
-  }
-
-  progress.style.setProperty('--reading-scroll', scrollLimit ? Math.min(1, scrollDistance / scrollLimit) : 0);
-  if (!nativeScrollMotion) {
-    scrollHero.style.setProperty('--hero-scroll', Math.min(1, scrollDistance / (viewport * 0.68)));
+    // On tall screens both final anchors can share the same scroll position.
+    const target = sectionLinks.find(item => item.link.hash === location.hash);
+    nextSection = target && target.section.getBoundingClientRect().top >= 75
+      ? target : sectionLinks.at(-1);
   }
 
   if (currentSection !== nextSection) {
@@ -267,6 +195,7 @@ function scheduleScroll() {
 
 window.addEventListener('scroll', scheduleScroll, { passive: true });
 window.addEventListener('resize', scheduleScroll);
+window.addEventListener('hashchange', scheduleScroll);
 if ('ResizeObserver' in window) new ResizeObserver(scheduleScroll).observe(document.body);
 scheduleScroll();
 
